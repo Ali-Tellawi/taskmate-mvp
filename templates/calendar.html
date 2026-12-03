@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Calendar{% endblock %}
+{% block heading %}Calendar{% endblock %}
+{% block sub %}<p>Due dates for the whole team. Change your own dates from the task's Edit button.</p>{% endblock %}
+{% block content %}
+<div class="row" style="margin-bottom:14px">
+  <a class="btn sm ghost" href="?m={{ prev_m }}" aria-label="Previous month">‹</a>
+  <h2 style="margin:0;min-width:150px;text-align:center">{{ first.strftime('%B %Y') }}</h2>
+  <a class="btn sm ghost" href="?m={{ next_m }}" aria-label="Next month">›</a>
+  <a class="btn sm ghost" href="?">Today</a>
+  <span class="spacer"></span>
+  <span class="row faint"><span class="chip todo">To Do</span><span class="chip in_progress">In Progress</span><span class="chip submitted">Submitted</span><span class="chip done">Done</span><span class="chip" style="background:var(--rose);color:#fff">Deadline</span></span>
+</div>
+<div class="cal">
+  {% for d in ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] %}<div class="dow">{{ d }}</div>{% endfor %}
+  {% for week in weeks %}{% for day in week %}
+  {% set key = day.isoformat() %}
+  <div class="day {{ 'out' if day.month != first.month }} {{ 'today' if day == today }}">
+    <span class="num">{{ day.day }}</span>
+    {% if key == p.deadline %}<span class="ev deadline">{{ icon('flag', 11) }} Project deadline</span>{% endif %}
+    {% for t in by_day.get(key, []) %}
+    <a class="ev chip {{ t.stage }} {{ 'mine' if t.owner_id == me.id }}" href="{{ url_for('board', pid=p.id, task=t.id) }}#task-{{ t.id }}"
+       title="{{ t.title }} · {{ by_id[t.owner_id].name if t.owner_id in by_id else 'Unassigned' }} · weight {{ t.weight }}">{{ t.title }}</a>
+    {% endfor %}
+  </div>
+  {% endfor %}{% endfor %}
+</div>
+<p class="faint" style="margin-top:10px">Tasks with a bar on the left are yours.</p>
+{% endblock %}

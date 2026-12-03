@@ -1,0 +1,23 @@
+{% extends "auth.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<h1 style="font-size:24px">Welcome back</h1>
+<p class="muted" style="margin:6px 0 22px">Sign in to your team workspace.</p>
+<form method="post" id="login-form">
+  <div class="field"><label class="f" for="email">Email</label><input class="input" id="email" name="email" type="email" required autocomplete="username"></div>
+  <div class="field"><label class="f" for="password">Password</label><input class="input" id="password" name="password" type="password" required autocomplete="current-password"></div>
+  <button class="btn lg block" style="margin-top:20px">Sign in</button>
+</form>
+<p class="muted" style="margin-top:16px">New here? <a href="{{ url_for('signup', invite=invite) }}">Create an account</a></p>
+{% if demo_users %}
+<div class="card tight" style="margin-top:22px;background:#FAFBFE">
+  <b>Class demo accounts</b> <span class="faint">· password demo1234</span>
+  <div class="demo-pick">
+    {% for u in demo_users %}
+    <button type="button" onclick="document.getElementById('email').value='{{ u.email }}';document.getElementById('password').value='demo1234';document.getElementById('login-form').submit()">
+      <span class="av sm" style="background:{{ u.color }}">{{ initials(u.name) }}</span>{{ u.name }}</button>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

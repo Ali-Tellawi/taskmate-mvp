@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}My CV{% endblock %}
+{% block heading %}My CV{% endblock %}
+{% block sub %}<p>Upload your CV once. TaskMate uses it to match you with tasks that fit you, whatever your major.</p>{% endblock %}
+{% block content %}
+{% set prof = me_member.skills %}
+<div class="grid g-main">
+  <div class="stack">
+    <form method="post" action="{{ url_for('skills_from_cv', pid=p.id) }}" enctype="multipart/form-data" class="card upload-card" id="cv-form">
+      <label class="dropzone" for="cv-input">
+        <span class="dz-icon">{{ icon('upload') }}</span>
+        <b>{{ 'Replace my CV' if cv_file else 'Upload your CV' }}</b>
+        <span class="muted">Click to choose a file, or drag it here</span>
+        <span class="faint">PDF, DOCX or TXT · up to 10 MB</span>
+        <input id="cv-input" type="file" name="cv" accept=".pdf,.docx,.txt" required
+               onchange="if(this.files.length){this.form.querySelector('.dz-icon').innerHTML='<span class=&quot;spin&quot; style=&quot;border-color:#cfd6f5;border-top-color:#5B74D6;width:26px;height:26px&quot;></span>';this.form.submit()}">
+      </label>
+    </form>
+
+    {% if prof %}
+    <div class="card">
+      <div class="row" style="margin-bottom:6px">
+        <h2 style="margin:0">What TaskMate found</h2><span class="spacer"></span>
+        {% if cv_file %}<a class="linkbtn" href="{{ url_for('download', fid=cv_file.id) }}" target="_blank">{{ icon('file') }} {{ cv_file.filename|truncate(28, True) }}</a>{% endif %}
+      </div>
+      <p class="faint" style="margin:0 0 12px">Strongest areas first. Tasks are matched to these, then balanced so everyone carries a fair share.</p>
+      {% for s, v in prof|dictsort(by='value', reverse=true) %}
+      <div class="area">
+        <div><b>{{ s }}</b>{% if me_member.evidence.get(s) %}<div class="found">from your CV: {{ me_member.evidence[s]|join(', ') }}</div>{% endif %}</div>
+        <div class="dots" aria-label="{{ v }} of 5">{% for i in range(1, 6) %}<span class="{{ 'on' if i <= v }}"></span>{% endfor %}</div>
+      </div>
+      {% endfor %}
+      {% if prof.values()|max == 1 %}<div class="banner warn" style="margin-top:12px">{{ icon('alert') }}<span>We found no clear strengths in this CV, so your tasks will be split by balance only. A CV with a skills section works best.</span></div>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="stack">
+    {% if prof %}
+    <a class="btn lg block teal" href="{{ url_for('plan', pid=p.id) }}">Continue to the plan →</a>
+    {% endif %}
+    <div class="card stack">
+      <h2>{{ icon('lock', 18) }} Your CV stays private</h2>
+      <p class="muted" style="margin:0">Only you can open your CV. Teammates see just your strongest areas.</p>
+      <p class="muted" style="margin:0">It is read on this computer and <b>never sent to the AI</b>.</p>
+      <p class="muted" style="margin:0">Works for any major: law, nursing, design, business, engineering…</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

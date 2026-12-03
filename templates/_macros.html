@@ -1,0 +1,94 @@
+{% macro icon(name, size=None) -%}
+<svg {% if size %}style="width:{{ size }}px;height:{{ size }}px;vertical-align:-2px" {% endif %}viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == 'home' %}<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/>
+{%- elif name == 'plan' %}<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>
+{%- elif name == 'tasks' %}<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="m8.5 12 2.5 2.5 5-5"/>
+{%- elif name == 'calendar' %}<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>
+{%- elif name == 'team' %}<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><circle cx="17" cy="9.5" r="2.6"/><path d="M17.5 14.6c2.2.3 3.6 1.8 4 4.4"/>
+{%- elif name == 'sparkle' %}<path d="M12 3c.6 4.3 2.2 6 6.5 6.5-4.3.6-5.9 2.2-6.5 6.5-.6-4.3-2.2-5.9-6.5-6.5C9.8 9 11.4 7.3 12 3Z"/><path d="M19 15c.3 1.8 1 2.6 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.2 2.5-1 2.8-2.8Z"/>
+{%- elif name == 'bell' %}<path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>
+{%- elif name == 'upload' %}<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15"/>
+{%- elif name == 'swap' %}<path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5H17"/><path d="m17 13 3.5 3.5L17 20"/><path d="M20.5 16.5H7"/>
+{%- elif name == 'edit' %}<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/>
+{%- elif name == 'x' %}<path d="M6 6l12 12M18 6 6 18"/>
+{%- elif name == 'check' %}<path d="m5 12.5 4.5 4.5L19 7.5"/>
+{%- elif name == 'undo' %}<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+{%- elif name == 'folder' %}<path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.5l2 2.5H18a2.5 2.5 0 0 1 2.5 2.5v7.5A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-10Z"/>
+{%- elif name == 'lock' %}<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>
+{%- elif name == 'file' %}<path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5l-5-5Z"/><path d="M14 3.5v5h5"/>
+{%- elif name == 'clock' %}<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>
+{%- elif name == 'alert' %}<path d="M12 3.5 2.8 19.5h18.4L12 3.5Z"/><path d="M12 10v4M12 17h.01"/>
+{%- elif name == 'play' %}<path d="M8 5.5v13l10-6.5-10-6.5Z"/>
+{%- elif name == 'logout' %}<path d="M14 4h3.5A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5H14"/><path d="M10 16.5 5.5 12 10 7.5M5.5 12H15"/>
+{%- elif name == 'skills' %}<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>
+{%- elif name == 'plus' %}<path d="M12 5v14M5 12h14"/>
+{%- elif name == 'print' %}<path d="M7 8V3.5h10V8"/><rect x="3.5" y="8" width="17" height="8.5" rx="2.5"/><path d="M7 14h10v6.5H7z"/>
+{%- elif name == 'eye' %}<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>
+{%- elif name == 'scale' %}<path d="M12 4v16M7 20h10M4 7h16"/><path d="m6 7-3 6a3 3 0 0 0 6 0L6 7ZM18 7l-3 6a3 3 0 0 0 6 0l-3-6Z"/>
+{%- elif name == 'hand' %}<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.7-2.3L4 15a1.5 1.5 0 0 1 2.3-1.9L8 15"/>
+{%- elif name == 'flag' %}<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>
+{%- elif name == 'mail' %}<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7 8 6 8-6"/>
+{%- elif name == 'reset' %}<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/>
+{%- endif %}</svg>
+{%- endmacro %}
+
+{% macro avatar(m, size='') -%}
+{%- if m -%}<span class="av {{ size }}" style="background:{{ m.color }}" title="{{ m.name }}">{{ m.initials or initials(m.name) }}</span>
+{%- else -%}<span class="av {{ size }} empty" title="Unassigned">?</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro stage_chip(stage) -%}<span class="chip {{ stage }}">{{ STAGE_LABEL[stage] }}</span>{%- endmacro %}
+
+{% macro balance_badge(bal) -%}
+{% if not bal.members %}<span class="balance-badge out">{{ icon('scale') }} No active members</span>
+{% elif not bal.total %}<span class="chip gray">No tasks assigned yet</span>
+{% elif bal.all_balanced %}<span class="balance-badge ok">{{ icon('check') }} Balanced within ±10%</span>
+{% else %}<span class="balance-badge out">{{ icon('alert') }} {{ bal.outside|length }} outside ±10%</span>{% endif %}
+{%- endmacro %}
+
+{% macro meter(bal, compact=False) -%}
+{% if bal.members and bal.total %}
+{% set scale = [bal.members|map(attribute='load')|max, bal.average * 1.25, 1]|max %}
+<div class="meter" data-meter>
+  {% for m in bal.members %}
+  <div class="meter-row">
+    <span class="av sm" style="background:{{ m.color }}">{{ m.initials }}</span>
+    <span class="name">{{ m.name.split()[0] }}</span>
+    <div class="track" title="{{ m.load }} of {{ '%.1f'|format(bal.average) }} average">
+      <div class="band" style="left:{{ bal.average * 0.9 / scale * 100 }}%;width:{{ bal.average * 0.2 / scale * 100 }}%"></div>
+      <div class="fill {{ '' if m.balanced else 'out' }}" style="width:{{ m.load / scale * 100 }}%"></div>
+    </div>
+    <span class="val"><b>{{ m.load }}</b> <span class="dev {{ 'ok' if m.balanced else 'out' }}">{{ m.deviation|pct }}</span></span>
+  </div>
+  {% endfor %}
+  {% if not compact %}
+  <div class="meter-foot">
+    <span><span class="legend-band"></span>±10% of the average ({{ '%.1f'|format(bal.average) }})</span>
+    {% if bal.unassigned %}<span>Unassigned weight: <b>{{ bal.unassigned }}</b></span>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% else %}
+<p class="muted" style="margin:0">The meter appears once members with a CV own tasks.</p>
+{% endif %}
+{%- endmacro %}
+
+{% macro share_card(join_link, share_text, local_only, big=False) -%}
+<div class="card share {{ 'big' if big }}">
+  <div class="row" style="margin-bottom:10px">
+    <span class="icon-dot t-teal">{{ icon('team') }}</span>
+    <div><h2 style="margin:0">Invite your team</h2>
+      <div class="faint">Send this link in WhatsApp or any chat. Teammates sign up, upload their CV and they're in. No new project needed.</div></div>
+  </div>
+  <div class="linkbox"><input class="input" readonly value="{{ join_link }}" aria-label="Team join link" onclick="this.select()"></div>
+  <div class="row wrap" style="margin-top:10px">
+    <button type="button" class="btn sm" onclick="copyText({{ join_link|tojson|forceescape }}, 'Link copied')">Copy link</button>
+    <button type="button" class="btn sm soft" onclick="copyText({{ share_text|tojson|forceescape }}, 'Message copied - paste it in your group chat')">Copy message</button>
+    <a class="btn sm ghost" target="_blank" href="https://wa.me/?text={{ share_text|urlencode }}">Share on WhatsApp</a>
+  </div>
+  {% if local_only %}
+  <div class="banner warn" style="margin-top:12px;font-size:12.5px">{{ icon('alert') }}
+    <span>This link only works on this computer right now. To let teammates open it, restart TaskMate with <b>python app.py --share</b> (same Wi-Fi), or put it online.</span></div>
+  {% endif %}
+</div>
+{%- endmacro %}

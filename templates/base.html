@@ -1,0 +1,126 @@
+{% from "_macros.html" import icon, avatar %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}TaskMate{% endblock %} · TaskMate</title>
+<link rel="icon" href="{{ url_for('static', filename='favicon.png') }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body data-pid="{{ p.id if p else '' }}">
+<div class="app">
+  <aside class="sidebar">
+    <a class="brand" href="/"><img src="{{ url_for('static', filename='logo.png') }}" alt=""><span class="word">task<span>Mate</span></span></a>
+    {% if my_projects %}
+    <select class="switcher" aria-label="Project" onchange="location.href='/p/'+this.value+'/dashboard'">
+      {% for pr in my_projects %}<option value="{{ pr.id }}" {{ 'selected' if p and pr.id == p.id }}>{{ pr.title }}</option>{% endfor %}
+      {% if not p %}<option selected disabled>Choose a project</option>{% endif %}
+    </select>
+    {% endif %}
+    {% if p %}
+    <nav class="nav">
+      <a href="{{ url_for('dashboard', pid=p.id) }}" class="{{ 'active' if page == 'dashboard' }}">{{ icon('home') }}<span>Dashboard</span></a>
+      <a href="{{ url_for('plan', pid=p.id) }}" class="{{ 'active' if page == 'plan' }}">{{ icon('plan') }}<span>Plan</span>
+        {% if p.status == 'draft' %}<span class="chip ai" style="margin-left:auto">Draft</span>{% endif %}</a>
+      <a href="{{ url_for('board', pid=p.id) }}" class="{{ 'active' if page == 'tasks' }}">{{ icon('tasks') }}<span>Tasks</span></a>
+      <a href="{{ url_for('calendar_view', pid=p.id) }}" class="{{ 'active' if page == 'calendar' }}">{{ icon('calendar') }}<span>Calendar</span></a>
+      <a href="{{ url_for('team', pid=p.id) }}" class="{{ 'active' if page == 'team' }}">{{ icon('team') }}<span>Team &amp; Report</span></a>
+    </nav>
+    {% endif %}
+    <div class="side-foot nav">
+      {% if p %}<a href="{{ url_for('skills', pid=p.id) }}" class="{{ 'active' if page == 'skills' }}">{{ icon('file') }}<span>My CV</span></a>{% endif %}
+      <a href="{{ url_for('new_project') }}" class="{{ 'active' if page == 'new' }}">{{ icon('plus') }}<span>New project</span></a>
+      <a href="{{ url_for('logout') }}">{{ icon('logout') }}<span>Sign out</span></a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="title"><h1>{% block heading %}{% endblock %}</h1>{% block sub %}{% endblock %}</div>
+      <div class="row tools">
+        {% if demo %}
+        <div class="clock noprint" title="Demo clock: move time forward to show the 12 h, 24 h and 48 h rules">
+          {{ icon('clock') }}<b>{{ clock.strftime('%b %d · %H:%M').replace(' 0', ' ') }}</b>
+          {% for step, label in [(12, '+12h'), (24, '+24h'), (48, '+48h')] %}
+          <form method="post" action="/demo/clock"><input type="hidden" name="step" value="{{ step }}"><input type="hidden" name="next" value="{{ request.full_path }}"><button class="linkbtn">{{ label }}</button></form>
+          {% endfor %}
+          {% if clock_offset %}<form method="post" action="/demo/clock"><input type="hidden" name="step" value="reset"><input type="hidden" name="next" value="{{ request.full_path }}"><button class="linkbtn" title="Back to real time">{{ icon('reset') }}</button></form>{% endif %}
+        </div>
+        {% endif %}
+        {% if p %}
+        <div class="drop">
+          <button class="iconbtn" data-toggle="notes" aria-label="Notifications">{{ icon('bell') }}{% if unread %}<span class="badge">{{ unread }}</span>{% endif %}</button>
+          <div class="menu hidden" id="notes">
+            {% if reminders %}<div class="mh">Reminders</div>
+              {% for r in reminders %}<a class="mi unread" href="{{ url_for('board', pid=p.id, task=r.task.id) }}">
+                <span class="icon-dot {{ 't-rose' if r.level == '12h' else 't-amber' }}">{{ icon('clock') }}</span>
+                <span><b>Due in under {{ 12 if r.level == '12h' else 48 }} h</b><br><span class="muted">{{ r.task.title }}</span></span></a>{% endfor %}
+            {% endif %}
+            <div class="mh">Updates</div>
+            {% for n in notes %}<a class="mi {{ 'unread' if not n.is_read }}" href="{{ n.link or '#' }}"><span>{{ n.message }}<br><span class="faint">{{ n.created_at|dt }}</span></span></a>
+            {% else %}<div class="mi muted">Nothing new.</div>{% endfor %}
+          </div>
+        </div>
+        {% endif %}
+        <div class="drop">
+          <button class="userchip" data-toggle="usermenu" aria-label="Account">{{ avatar({'name': me.name, 'color': me.color}) }}</button>
+          <div class="menu hidden" id="usermenu" style="width:250px">
+            <div class="mi"><span><b>{{ me.name }}</b><br><span class="faint">{{ me.email }}</span></span></div>
+            {% if demo and demo_users %}
+            <div class="mh">Demo: switch user</div>
+            {% for du in demo_users %}{% if du.id != me.id %}
+            <a class="mi" href="/demo/switch/{{ du.id }}?next={{ request.path }}">{{ avatar({'name': du.name, 'color': du.color}, 'sm') }} {{ du.name }}</a>
+            {% endif %}{% endfor %}
+            {% endif %}
+            <a class="mi" href="{{ url_for('logout') }}">Sign out</a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for cat, m in msgs %}<div class="banner {{ 'err' if cat == 'error' else 'ok' }} flash">{{ icon('alert' if cat == 'error' else 'check') }}{{ m }}</div>{% endfor %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<dialog id="dlg-review"><form class="dlg" method="dialog">
+  <div class="row" style="margin-bottom:6px"><span class="icon-dot t-lav">{{ icon('sparkle') }}</span><div><h2 style="margin:0" id="rv-head"></h2><div class="faint" id="rv-task"></div></div></div>
+  <p id="rv-text" style="white-space:pre-wrap;margin:12px 0"></p>
+  <ul id="rv-missing" class="muted" style="margin:0;padding-left:18px"></ul>
+  <p class="faint" id="rv-foot" style="margin-top:12px"></p>
+  <div class="foot"><button class="btn">OK</button></div>
+</form></dialog>
+{% if p %}
+<button class="chat-fab noprint" id="chat-open" aria-label="Open the TaskMate assistant">{{ icon('sparkle') }}<span>Ask TaskMate</span></button>
+<aside class="chat noprint" id="chat" aria-label="TaskMate assistant" hidden>
+  <header class="chat-head">
+    <span class="icon-dot t-lav">{{ icon('sparkle') }}</span>
+    <div><b>TaskMate assistant</b><div class="faint">{{ assistant_name }} · coaches you, never does the work</div></div>
+    <span class="spacer"></span>
+    <button class="linkbtn" id="chat-close" aria-label="Close">{{ icon('x') }}</button>
+  </header>
+  <div class="chat-log" id="chat-log" aria-live="polite"></div>
+  <div class="chat-chips" id="chat-chips">
+    {% set others = members|rejectattr('id', 'equalto', me.id)|list %}
+    {% if others %}<button>What did {{ others[0].name.split()[0] }} do?</button>{% endif %}
+    <button>Did I finish my tasks?</button>
+    <button>How do I manage my next task?</button>
+    <button>My task is too big, I can't do it all</button>
+    <button>Is the workload fair?</button>
+    <button>What is due this week?</button>
+  </div>
+  <form class="chat-form" id="chat-form">
+    <textarea class="input" name="q" rows="2" placeholder="Ask about your project…" required></textarea>
+    <button class="btn" aria-label="Send">Send</button>
+  </form>
+</aside>
+{% endif %}
+{% block dialogs %}{% endblock %}
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

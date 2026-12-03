@@ -1,0 +1,60 @@
+{% from "_macros.html" import icon, avatar, meter, balance_badge %}
+{% set action_text = {
+  'project_created': 'created the project', 'member_invited': 'invited a member', 'member_joined': 'joined the team',
+  'skills_saved': 'saved skills', 'plan_generated': 'generated a draft plan', 'task_created': 'added a task',
+  'draft_task_edited': 'edited a draft task', 'draft_task_removed': 'removed a draft task', 'owners_assigned': 'assigned owners (algorithm)',
+  'weights_confirmed': 'confirmed the weights', 'plan_locked': 'agreed a part of the plan', 'stage_changed': 'changed stage',
+  'task_edited': 'edited own task', 'task_rejected': 'rejected a task', 'task_claimed': 'took an unassigned task',
+  'file_uploaded': 'uploaded a file', 'task_confirmed': 'confirmed a task as Done', 'task_sent_back': 'sent a task back',
+  'auto_confirmed': 'auto-confirmed after 48 h', 'trade_proposed': 'proposed a trade', 'trade_accepted': 'accepted a trade',
+  'trade_declined': 'declined a trade', 'trade_expired': 'trade expired after 24 h', 'weight_change_requested': 'requested a weight change',
+  'weight_change_approved': 'approved a weight change', 'weight_changed': 'weight changed (all approved)',
+  'part_started': 'added a new part', 'deadline_changed': 'moved the deadline', 'task_split': 'split a task',
+  'ai_confirmed': 'confirmed the task (AI review)', 'ai_needs_work': 'flagged the task (AI review)',
+  'cv_uploaded': 'uploaded a CV', 'cv_read': 'read a CV'} %}
+{% set task_titles = {} %}
+{% for row in rep.rows %}{% for t in row.tasks %}{% set _ = task_titles.update({t.id: t.title}) %}{% endfor %}{% endfor %}
+{% for t in rep.unassigned %}{% set _ = task_titles.update({t.id: t.title}) %}{% endfor %}
+
+<div class="card">
+  <div class="row" style="margin-bottom:14px"><h2 style="margin:0">Who carries what</h2><span class="spacer"></span>{{ balance_badge(bal) }}</div>
+  <table class="tbl">
+    <thead><tr><th>Member</th><th>Agreed share</th><th>Completed weight</th><th>On-time rate</th><th>Tasks</th></tr></thead>
+    <tbody>
+    {% for r in rep.rows %}
+    <tr>
+      <td><span class="row">{{ avatar(r.member, 'sm') }} <b>{{ r.member.name }}</b></span></td>
+      <td><b>{{ r.share }}</b> <span class="faint">({{ '%d'|format(r.share_pct * 100) }}%)</span></td>
+      <td><b>{{ r.done_weight }}</b> <span class="faint">of {{ r.share }}</span></td>
+      <td>{% if r.on_time is none %}<span class="faint">no submissions yet</span>{% else %}<b>{{ '%d'|format(r.on_time * 100) }}%</b> <span class="faint">of {{ r.delivered }}</span>{% endif %}</td>
+      <td class="faint">{% for t in r.tasks %}{{ t.title }} <span class="chip {{ t.stage }}" style="font-size:10.5px;padding:0 6px">{{ STAGE_LABEL[t.stage] }}</span>{{ '' if loop.last else ' · ' }}{% endfor %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="row wrap" style="margin-top:14px;gap:18px">
+    <span class="faint">Total weight: <b>{{ rep.total }}</b></span>
+    {% if rep.unassigned %}<span class="faint">Unassigned: <b>{{ rep.unassigned|sum(attribute='weight') }}</b></span>{% endif %}
+    <span class="faint">{{ icon('sparkle', 13) }} AI suggestions: <b>{{ rep.ai.kept }}</b> kept · <b>{{ rep.ai.edited }}</b> edited · <b>{{ rep.ai.removed }}</b> removed</span>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Audit log</h2><span class="faint" style="margin-left:8px">{{ rep.audit|length }} entries · cannot be edited or deleted</span></div>
+  <table class="tbl audit">
+    <thead><tr><th>When</th><th>Who</th><th>What</th><th>Task</th><th>Details</th></tr></thead>
+    <tbody>
+    {% for a in rep.audit %}
+    {% set who = by_id.get(a.actor|int) if a.actor.isdigit() else none %}
+    <tr {% if loop.index > 25 %}class="more {{ 'hidden' if not print_all }}"{% endif %}>
+      <td class="faint" style="white-space:nowrap">{{ a.ts|dt }}</td>
+      <td style="white-space:nowrap">{% if who %}{{ avatar(who, 'sm') }} {{ who.name.split()[0] }}{% else %}<span class="chip ai">{{ a.actor }}</span>{% endif %}</td>
+      <td class="act">{{ action_text.get(a.action, a.action) }}</td>
+      <td class="faint">{{ task_titles.get(a.task_id, '') }}</td>
+      <td class="faint" style="font-size:11.5px">{% if a.before %}{{ a.before|details }} → {% endif %}{{ a.after|details }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if rep.audit|length > 25 and not print_all %}<button class="btn sm ghost noprint" style="margin-top:10px" onclick="document.querySelectorAll('tr.more').forEach(r=>r.classList.remove('hidden'));this.remove()">Show all {{ rep.audit|length }}</button>{% endif %}
+</div>

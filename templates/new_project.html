@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% set page = 'new' %}
+{% block title %}New project{% endblock %}
+{% block heading %}New project{% endblock %}
+{% block sub %}<p>Step 1 of 3 · Then your skills, then share the link.</p>{% endblock %}
+{% block content %}
+<form method="post" class="grid g-main">
+  <div class="card">
+    <div class="field"><label class="f" for="title">Project title</label>
+      <input class="input" id="title" name="title" required placeholder="e.g. Software Engineering — Final Project" value="{{ form.title }}"></div>
+    <div class="field"><label class="f" for="brief">Short brief</label>
+      <textarea class="input" id="brief" name="brief" rows="3" placeholder="What is the project about? One or two sentences.">{{ form.brief }}</textarea></div>
+    <div class="field"><label class="f" for="deliverables">Deliverables</label>
+      <textarea class="input" id="deliverables" name="deliverables" rows="5" required placeholder="One per line, e.g.&#10;Research report&#10;Working prototype&#10;Final presentation">{{ form.deliverables }}</textarea>
+      <div class="hint">The AI turns these into tasks. Copy them from your assignment.</div></div>
+    <div class="field"><label class="f" for="deadline">Final deadline</label>
+      <input class="input" id="deadline" name="deadline" type="date" required value="{{ form.deadline }}" style="max-width:220px"></div>
+  </div>
+  <div class="card stack">
+    <h2>Your team joins with one link</h2>
+    <div class="list">
+      <div class="item"><span class="icon-dot t-blue">1</span><div class="grow">Create the project</div></div>
+      <div class="item"><span class="icon-dot t-blue">2</span><div class="grow">Upload your CV (that's your profile)</div></div>
+      <div class="item"><span class="icon-dot t-teal">3</span><div class="grow">Share the team link in your group chat</div></div>
+    </div>
+    <p class="faint" style="margin:0">No emails needed. 2–6 members including you.</p>
+    <button class="btn lg block">Create project</button>
+  </div>
+</form>
+{% endblock %}

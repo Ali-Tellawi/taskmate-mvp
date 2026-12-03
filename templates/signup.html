@@ -1,0 +1,15 @@
+{% extends "auth.html" %}
+{% block title %}Create account{% endblock %}
+{% block content %}
+<h1 style="font-size:24px">Create your account</h1>
+<p class="muted" style="margin:6px 0 22px">{% if joining %}You're joining <b>{{ joining.title }}</b>. Sign up, then upload your CV.{% elif invite %}You were invited to a team. Sign up to join it.{% else %}Start a project in under 3 minutes.{% endif %}</p>
+<form method="post">
+  {% if invite %}<input type="hidden" name="invite" value="{{ invite }}">{% endif %}
+  <div class="field"><label class="f" for="name">Full name</label><input class="input" id="name" name="name" required value="{{ request.form.name }}"></div>
+  <div class="field"><label class="f" for="email">Email</label><input class="input" id="email" name="email" type="email" required value="{{ request.form.email }}"></div>
+  <div class="field"><label class="f" for="password">Password</label><input class="input" id="password" name="password" type="password" minlength="6" required>
+    <div class="hint">At least 6 characters.</div></div>
+  <button class="btn lg block" style="margin-top:20px">Create account</button>
+</form>
+<p class="muted" style="margin-top:16px">Already have an account? <a href="{{ url_for('login', invite=invite) }}">Sign in{{ ' and join' if invite }}</a></p>
+{% endblock %}

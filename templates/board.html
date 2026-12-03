@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, avatar, meter, balance_badge %}
+{% block title %}Tasks{% endblock %}
+{% block heading %}Tasks{% endblock %}
+{% block sub %}<p>Only you move your tasks. A teammate confirms before anything is Done.</p>{% endblock %}
+
+{% macro card(t) %}
+{% set mine = t.owner_id == uid %}
+{% set f = files.get(t.id) %}
+<div class="tcard {{ 'mine' if mine }} {{ 'hl' if highlight == t.id }}" id="task-{{ t.id }}">
+  <div class="t">{{ t.title }}</div>
+  <div class="meta">
+    <span class="weight" title="Weight">{{ t.weight }}</span>
+    <span>{{ t.skill }}</span><span>·</span><span>{{ icon('calendar', 13) }} {{ t.due|date }}</span>
+    <span class="spacer"></span>{{ avatar(by_id.get(t.owner_id), 'sm') }}
+  </div>
+  {% if t.sendback_comment and t.stage == 'in_progress' %}<div class="note">{{ icon('undo', 12) }} Sent back: {{ t.sendback_comment }}</div>{% endif %}
+  {% set rv = t.ai_review|fromjson %}
+  {% if t.stage == 'done' %}<div class="note ok">{% if t.ai_confirmed %}{{ icon('sparkle', 12) }} Confirmed by the AI{{ ' (not enough info, file not empty)' if rv and not rv.enough_info }}{% elif t.auto_confirmed %}Auto-confirmed after 48 h{% else %}Confirmed by {{ by_id[t.confirmed_by].name.split()[0] if t.confirmed_by in by_id else 'a teammate' }}{% endif %}</div>{% endif %}
+  {% if rv and t.stage == 'submitted' %}<div class="note">{{ icon('sparkle', 12) }} AI: {{ rv.headline }}</div>{% endif %}
+  <div class="acts">
+    {% if mine and t.stage == 'todo' %}
+      <form data-act><input type="hidden" name="action" value="start"><input type="hidden" name="task" value="{{ t.id }}"><button class="linkbtn" style="color:var(--primary-dark)">{{ icon('play') }} Start</button></form>
+    {% endif %}
+    {% if mine and t.stage in ['todo', 'in_progress'] %}
+      <button class="linkbtn" style="color:var(--primary-dark)" data-open="dlg-upload" data-task="{{ t.id }}" data-tname="{{ t.title }}">{{ icon('upload') }} Submit</button>
+      <button class="linkbtn" data-open="dlg-edit" data-task="{{ t.id }}" data-title="{{ t.title }}" data-description="{{ t.description }}" data-due="{{ t.due }}">{{ icon('edit') }} Edit</button>
+      <button class="linkbtn" data-open="dlg-trade" data-task="{{ t.id }}" data-tname="{{ t.title }}">{{ icon('swap') }} Trade</button>
+      {% if t.weight >= 2 %}<button class="linkbtn" data-open="dlg-split" data-task="{{ t.id }}" data-tname="{{ t.title }}" data-weight="{{ t.weight - 1 }}" title="Too big? Split it in two">{{ icon('plan') }} Split</button>{% endif %}
+      <form data-act><input type="hidden" name="action" value="reject"><input type="hidden" name="task" value="{{ t.id }}"><button class="linkbtn" title="Give this task back to Unassigned">{{ icon('x') }} Reject</button></form>
+    {% endif %}
+    {% if t.stage == 'submitted' %}
+      {% if f %}<a class="linkbtn" href="{{ url_for('download', fid=f.id) }}" target="_blank">{{ icon('file') }} {{ f.filename|truncate(18, True) }}</a>{% endif %}
+      {% if not mine %}
+      <form data-act><input type="hidden" name="action" value="confirm_task"><input type="hidden" name="task" value="{{ t.id }}"><button class="linkbtn" style="color:var(--teal-ink)">{{ icon('check') }} Confirm</button></form>
+      <button class="linkbtn" data-open="dlg-sendback" data-task="{{ t.id }}" data-tname="{{ t.title }}">{{ icon('undo') }} Send back</button>
+      {% else %}<span class="faint" style="padding:4px 6px">Waiting for a teammate</span>{% endif %}
+    {% endif %}
+    {% if t.stage == 'done' and f %}<a class="linkbtn" href="{{ url_for('download', fid=f.id) }}" target="_blank">{{ icon('file') }} {{ f.filename|truncate(22, True) }}</a>{% endif %}
+    {% if rv %}<button class="linkbtn" data-review='{{ t.ai_review }}' data-rtitle="{{ t.title }}" onclick="showReview(JSON.parse(this.dataset.review), this.dataset.rtitle)">{{ icon('sparkle') }} AI review</button>{% endif %}
+    {% if t.stage == 'done' and (t.ai_confirmed or t.auto_confirmed) and not mine %}<button class="linkbtn" data-open="dlg-sendback" data-task="{{ t.id }}" data-tname="{{ t.title }}" title="Overrule the AI">{{ icon('undo') }} Send back</button>{% endif %}
+    {% if t.stage != 'done' %}<button class="linkbtn" data-open="dlg-weight" data-task="{{ t.id }}" data-tname="{{ t.title }}" data-weight="{{ t.weight }}" title="Ask the team to change the weight">{{ icon('scale') }}</button>{% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{% block content %}
+<div data-region="board" class="stack">
+{% if not tasks %}
+  <div class="banner info">{{ icon('plan') }}<span>The board fills up once the team has confirmed the first tasks.</span>
+    <a class="btn sm" style="margin-left:auto" href="{{ url_for('plan', pid=p.id) }}">Go to the plan</a></div>
+{% else %}
+  {% if p.status == 'draft' %}
+  <div class="banner info">{{ icon('plan') }}<span><b>Part {{ p.part }} is being planned.</b> Its tasks join the board when everyone confirms them.</span>
+    <a class="btn sm" style="margin-left:auto" href="{{ url_for('plan', pid=p.id) }}">Review on Plan</a></div>
+  {% endif %}
+  {% set shown = tasks if view != 'mine' else tasks|selectattr('owner_id', 'equalto', uid)|list %}
+  <div class="row wrap">
+    <div class="row" style="background:#fff;border:1px solid var(--line);border-radius:12px;padding:3px">
+      <a class="btn sm {{ '' if view != 'mine' else 'ghost' }}" style="{{ 'border:0' if view == 'mine' }}" href="?view=team">Whole team</a>
+      <a class="btn sm {{ '' if view == 'mine' else 'ghost' }}" style="{{ 'border:0' if view != 'mine' }}" href="?view=mine">My tasks</a>
+    </div>
+    <span class="spacer"></span>
+    {{ balance_badge(bal) }}
+  </div>
+
+  {% set my_trades_in = trades|selectattr('to_user', 'equalto', uid)|list %}
+  {% set my_trades_out = trades|selectattr('from_user', 'equalto', uid)|list %}
+  {% if my_trades_in or my_trades_out or wreqs %}
+  <div class="grid g-3">
+    {% for tr in my_trades_in %}
+    <div class="card tight">
+      <div class="row"><span class="icon-dot t-lav">{{ icon('swap') }}</span><div><b>{{ by_id[tr.from_user].name }} wants to trade</b><div class="faint">Expires 24 h after {{ tr.created_at|dt }}</div></div></div>
+      <p style="margin:10px 0">You get <b>{{ tasks_by_id[tr.offered_task].title }}</b> ({{ tasks_by_id[tr.offered_task].weight }}){% if tr.requested_task %}<br>You give <b>{{ tasks_by_id[tr.requested_task].title }}</b> ({{ tasks_by_id[tr.requested_task].weight }}){% endif %}</p>
+      {% set change = tasks_by_id[tr.offered_task].weight - (tasks_by_id[tr.requested_task].weight if tr.requested_task else 0) %}
+      <p class="faint" style="margin:0 0 10px">Your workload {{ '+' if change >= 0 }}{{ change }}</p>
+      <div class="row">
+        <form data-act><input type="hidden" name="action" value="accept_trade"><input type="hidden" name="trade" value="{{ tr.id }}"><button class="btn sm teal">{{ icon('check') }} Accept</button></form>
+        <form data-act><input type="hidden" name="action" value="decline_trade"><input type="hidden" name="trade" value="{{ tr.id }}"><button class="btn sm danger">Decline</button></form>
+      </div>
+    </div>
+    {% endfor %}
+    {% for tr in my_trades_out %}
+    <div class="card tight">
+      <div class="row"><span class="icon-dot t-lav">{{ icon('swap') }}</span><div><b>Your trade request</b><div class="faint">Waiting for {{ by_id[tr.to_user].name }} · sent {{ tr.created_at|dt }}</div></div></div>
+      <p style="margin:10px 0 0">You offer <b>{{ tasks_by_id[tr.offered_task].title }}</b>{% if tr.requested_task %} for <b>{{ tasks_by_id[tr.requested_task].title }}</b>{% endif %}. Nothing changes until they accept.</p>
+    </div>
+    {% endfor %}
+    {% for r in wreqs %}{% set appr = r.approvals|fromjson %}
+    <div class="card tight">
+      <div class="row"><span class="icon-dot t-blue">{{ icon('scale') }}</span><div><b>Weight change: {{ tasks_by_id[r.task_id].weight }} → {{ r.new_weight }}</b><div class="faint">{{ tasks_by_id[r.task_id].title }}</div></div></div>
+      <div class="row" style="margin:10px 0">{% for m in active %}<span title="{{ m.name }}" style="opacity:{{ 1 if m.id in appr else 0.3 }}">{{ avatar(m, 'sm') }}</span>{% endfor %}<span class="faint">{{ appr|length }}/{{ active|length }} approved</span></div>
+      {% if uid not in appr %}<form data-act><input type="hidden" name="action" value="approve_weight"><input type="hidden" name="request" value="{{ r.id }}"><button class="btn sm soft">{{ icon('check') }} Approve</button></form>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% set un = tasks|selectattr('owner_id', 'none')|list %}
+  {% if un %}
+  <div class="card tight unassigned">
+    <div class="row" style="margin-bottom:8px"><b>Unassigned</b><span class="faint">· anyone can take these</span></div>
+    <div class="row wrap">
+      {% for t in un %}<div class="tcard" style="margin:0;min-width:220px"><div class="t">{{ t.title }}</div>
+        <div class="meta"><span class="weight">{{ t.weight }}</span><span>{{ t.skill }} · {{ t.due|date }}</span></div>
+        <div class="acts"><form data-act><input type="hidden" name="action" value="claim"><input type="hidden" name="task" value="{{ t.id }}"><button class="linkbtn" style="color:var(--primary-dark)">{{ icon('hand') }} Take it</button></form></div></div>{% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="board">
+    {% for st in ['todo', 'in_progress', 'submitted', 'done'] %}
+    {% set col = shown|selectattr('stage', 'equalto', st)|rejectattr('owner_id', 'none')|list %}
+    <div class="col">
+      <div class="col-head"><span class="dot {{ st }}"></span>{{ STAGE_LABEL[st] }}<span class="count">{{ col|length }}</span></div>
+      {% for t in col %}{{ card(t) }}{% else %}<p class="faint" style="text-align:center;padding:16px 0">Empty</p>{% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="card" style="max-width:640px">
+    <div class="row" style="margin-bottom:12px"><h2 style="margin:0">Live balance</h2><span class="spacer"></span><span class="faint">updates after every change</span></div>
+    {{ meter(bal) }}
+  </div>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block dialogs %}
+{% if tasks %}
+<dialog id="dlg-upload"><form class="dlg" data-act data-busy="Uploading…">
+  <h2>Submit your work</h2><p class="muted" data-fill="tname" style="margin:0 0 14px"></p>
+  <input type="hidden" name="action" value="upload"><input type="hidden" name="task">
+  <input class="input" type="file" name="file" required accept=".pdf,.docx,.pptx,.xlsx,.txt,.png,.jpg,.jpeg,.zip">
+  <div class="hint">PDF, DOCX, PPTX, XLSX, TXT, PNG, JPG or ZIP · up to 10 MB · not empty. The AI reviews it right away; teammates can still overrule.</div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">{{ icon('upload') }} Submit</button></div>
+</form></dialog>
+
+<dialog id="dlg-edit"><form class="dlg" data-act>
+  <h2>Edit my task</h2>
+  <input type="hidden" name="action" value="edit_own"><input type="hidden" name="task">
+  <div class="field"><label class="f">Title</label><input class="input" name="title" required></div>
+  <div class="field"><label class="f">Notes</label><textarea class="input" name="description" rows="3"></textarea></div>
+  <div class="field"><label class="f">Due date</label><input class="input" type="date" name="due" max="{{ p.deadline }}" required style="max-width:200px"></div>
+  <div class="hint">Weight changes need the whole team's approval (use the ⚖ button).</div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save</button></div>
+</form></dialog>
+
+<dialog id="dlg-trade" data-prepare="prepareTrade"><form class="dlg" data-act>
+  <h2>Trade a task</h2><p class="muted" style="margin:0 0 14px">You offer: <b data-fill="tname"></b></p>
+  <input type="hidden" name="action" value="propose_trade"><input type="hidden" name="task">
+  <div class="field"><label class="f">Teammate</label><select class="input" name="to_user" required>
+    {% for m in active if m.id != uid %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select></div>
+  <div class="field"><label class="f">In return (optional)</label><select class="input" name="requested">
+    <option value="">Nothing: hand it over</option>
+    {% for t in tasks if t.owner_id and t.owner_id != uid and t.stage in ['todo', 'in_progress'] %}<option value="{{ t.id }}" data-owner="{{ t.owner_id }}">{{ t.title }} ({{ t.weight }})</option>{% endfor %}
+  </select></div>
+  <div class="hint">Nothing changes until they accept. Requests expire after 24 h.</div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">{{ icon('swap') }} Send request</button></div>
+</form></dialog>
+
+<dialog id="dlg-split"><form class="dlg" data-act>
+  <h2>Split this task</h2><p class="muted" style="margin:0 0 14px">Too much for one person? Cut <b data-fill="tname"></b> in two. Your total weight stays the same; then use Trade to hand one part to a teammate.</p>
+  <input type="hidden" name="action" value="split"><input type="hidden" name="task">
+  <div class="field"><label class="f">Title of the new part</label><input class="input" name="title" required placeholder="e.g. Second half: charts and conclusions"></div>
+  <div class="field"><label class="f">Weight of the new part</label><input class="input" type="number" name="weight" min="1" required style="max-width:120px">
+    <div class="hint">Taken from the original task's weight.</div></div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Split task</button></div>
+</form></dialog>
+
+<dialog id="dlg-sendback"><form class="dlg" data-act>
+  <h2>Send back</h2><p class="muted" data-fill="tname" style="margin:0 0 14px"></p>
+  <input type="hidden" name="action" value="send_back"><input type="hidden" name="task">
+  <label class="f">What is missing?</label><textarea class="input" name="comment" rows="3" required minlength="3"></textarea>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn danger">{{ icon('undo') }} Send back</button></div>
+</form></dialog>
+
+<dialog id="dlg-weight"><form class="dlg" data-act>
+  <h2>Change weight</h2><p class="muted" data-fill="tname" style="margin:0 0 14px"></p>
+  <input type="hidden" name="action" value="request_weight"><input type="hidden" name="task">
+  <label class="f">New weight (1–10)</label><input class="input" type="number" name="weight" min="1" max="10" required style="max-width:120px">
+  <div class="hint">The plan is locked, so every active member must approve the change.</div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Request change</button></div>
+</form></dialog>
+{% endif %}
+{% endblock %}

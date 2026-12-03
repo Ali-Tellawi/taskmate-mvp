@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, avatar, meter, balance_badge %}
+{% block title %}Dashboard{% endblock %}
+{% block heading %}Hi {{ me.name.split()[0] }}{% endblock %}
+{% block sub %}<p>{{ p.title }}</p>{% endblock %}
+{% block content %}
+<div data-region="dash" class="stack">
+{% if p.status == 'draft' %}
+<div class="banner info">{{ icon('plan') }}<span><b>The plan is still a draft.</b> Generate tasks, agree on the weights, then lock it.</span>
+  <a class="btn sm" style="margin-left:auto" href="{{ url_for('plan', pid=p.id) }}">Go to the plan</a></div>
+{% endif %}
+
+{% set open_mine = mine|selectattr('stage', 'in', ['todo', 'in_progress'])|list %}
+{% set actions = to_review|length + trades_in|length + wreqs|length %}
+<div class="grid g-4">
+  <div class="card stat"><span class="ico t-blue">{{ icon('tasks') }}</span><div><b>{{ open_mine|length }}</b><span>My open tasks</span></div></div>
+  <div class="card stat"><span class="ico t-amber">{{ icon('eye') }}</span><div><b>{{ to_review|length }}</b><span>Waiting for review</span></div></div>
+  <div class="card stat"><span class="ico t-rose">{{ icon('clock') }}</span><div><b>{{ reminders|length }}</b><span>Due within 48 h</span></div></div>
+  <div class="card stat"><span class="ico t-teal">{{ icon('flag') }}</span><div><b>{{ '%d'|format(progress * 100) }}%</b><span>Team progress (by weight)</span></div></div>
+</div>
+
+<div class="grid g-main">
+  <div class="stack">
+    <div class="card">
+      <h2>Needs your action {% if actions or reminders %}<span class="chip rose" style="margin-left:6px">{{ actions + reminders|length }}</span>{% endif %}</h2>
+      <div class="list">
+        {% for r in reminders %}
+        <div class="item"><span class="icon-dot {{ 't-rose' if r.level == '12h' else 't-amber' }}">{{ icon('clock') }}</span>
+          <div class="grow"><b>{{ r.task.title }}</b><span class="faint">Due {{ r.task.due|date }} · under {{ 12 if r.level == '12h' else 48 }} h left</span></div>
+          <a class="btn sm ghost" href="{{ url_for('board', pid=p.id, task=r.task.id) }}">Open</a></div>
+        {% endfor %}
+        {% for t in to_review %}
+        <div class="item"><span class="icon-dot t-amber">{{ icon('eye') }}</span>
+          <div class="grow"><b>Review: {{ t.title }}</b><span class="faint">Submitted by {{ by_id[t.owner_id].name }} {{ t.submitted_at|dt }}</span></div>
+          <a class="btn sm ghost" href="{{ url_for('board', pid=p.id, task=t.id) }}">Review</a></div>
+        {% endfor %}
+        {% for tr in trades_in %}
+        <div class="item"><span class="icon-dot t-lav">{{ icon('swap') }}</span>
+          <div class="grow"><b>{{ by_id[tr.from_user].name }} wants to trade</b><span class="faint">{{ tasks_by_id[tr.offered_task].title }}{% if tr.requested_task %} for your {{ tasks_by_id[tr.requested_task].title }}{% endif %}</span></div>
+          <a class="btn sm ghost" href="{{ url_for('board', pid=p.id) }}">Answer</a></div>
+        {% endfor %}
+        {% for r in wreqs %}
+        <div class="item"><span class="icon-dot t-blue">{{ icon('scale') }}</span>
+          <div class="grow"><b>Approve weight change</b><span class="faint">{{ tasks_by_id[r.task_id].title }}: {{ tasks_by_id[r.task_id].weight }} → {{ r.new_weight }}</span></div>
+          <a class="btn sm ghost" href="{{ url_for('board', pid=p.id) }}">Review</a></div>
+        {% endfor %}
+        {% if not actions and not reminders %}<p class="muted" style="margin:0">All clear. Nothing is waiting for you.</p>{% endif %}
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:12px"><h2 style="margin:0">My tasks</h2><span class="spacer"></span><a href="{{ url_for('board', pid=p.id, view='mine') }}" class="faint">Open board →</a></div>
+      <div class="list">
+        {% for t in mine %}
+        <div class="item"><span class="weight">{{ t.weight }}</span>
+          <div class="grow"><b>{{ t.title }}</b><span class="faint">Due {{ t.due|date }} · {{ t.skill }}</span></div>
+          <span class="chip {{ t.stage }}">{{ STAGE_LABEL[t.stage] }}</span></div>
+        {% else %}<p class="muted" style="margin:0">No tasks yet.</p>{% endfor %}
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="row" style="margin-bottom:14px"><h2 style="margin:0">Team balance</h2><span class="spacer"></span>{{ balance_badge(bal) }}</div>
+    {{ meter(bal) }}
+    <a class="btn ghost block" style="margin-top:16px" href="{{ url_for('team', pid=p.id) }}">{{ icon('team') }} Contribution report</a>
+  </div>
+</div>
+</div>
+{% endblock %}
