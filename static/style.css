@@ -212,7 +212,15 @@ table.tbl { width: 100%; border-collapse: collapse; }
 .cal .today .num { background: var(--primary); color: #fff; }
 .cal .ev { display: block; font-size: 11.5px; padding: 3px 6px; border-radius: 6px; margin-top: 3px; white-space: nowrap;
            overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.cal .ev.mine { box-shadow: inset 3px 0 0 currentColor; }
+.cal .ev.chip { display: flex; align-items: center; gap: 4px; }
+.cal .ev-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cal .ev.mine { border-left: 4px solid currentColor; padding-left: 4px; font-weight: 700; }
+.cal .ev.mine.todo { background: #E1E6FA; }
+.cal .ev.mine.in_progress { background: #E6DEF5; }
+.cal .ev.mine.submitted { background: #FFE7BF; }
+.cal .ev.mine.done { background: #D1ECE7; }
+.cal .mine-label { flex: none; border-radius: 999px; padding: 0 4px; background: rgba(255,255,255,.7);
+                   font-size: 9px; line-height: 1.45; font-weight: 700; }
 .cal .ev.deadline { background: var(--rose); color: #fff; }
 
 /* ---------- team */

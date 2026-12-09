@@ -384,6 +384,16 @@ class T5_RecordsAndReport(Flow):
         con.close()
         self.assertIn("Project deadline", self.c.get(f"/p/1/calendar?m={deadline[:7]}").data.decode())
 
+    def test_calendar_highlights_my_tasks_and_keeps_status(self):
+        self.as_user(NOA)
+        con = self.con()
+        own_task = next(t for t in S.tasks(con, GLOW) if t["owner_id"] == NOA)
+        con.close()
+
+        html = self.c.get(f"/p/{GLOW}/calendar?m={own_task['due'][:7]}").get_data(as_text=True)
+        self.assertIn(f'class="ev chip {own_task["stage"]} mine"', html)
+        self.assertIn('<span class="mine-label">Mine</span>', html)
+
     def test_non_member_blocked(self):
         self.c.get("/logout")
         self.c.post("/signup", data={"name": "Stranger", "email": "s@example.com", "password": "secret1"})

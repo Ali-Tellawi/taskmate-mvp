@@ -1,7 +1,13 @@
 """TaskMate MVP - run with:  python app.py   then open http://127.0.0.1:5000"""
+import os
+
+from dotenv import load_dotenv
+
+if os.environ.get("TASKMATE_TESTING") != "1":
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+
 import calendar as cal
 import json
-import os
 import secrets
 from datetime import date, datetime, timedelta
 from functools import wraps
