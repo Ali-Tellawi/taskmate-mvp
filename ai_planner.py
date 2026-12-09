@@ -88,7 +88,7 @@ def call_gemini(prompt, json_mode=True, timeout=TIMEOUT_SECONDS, temperature=0.3
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         raise PlannerError("No GEMINI_API_KEY set")
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     cfg = {"temperature": temperature}
     if json_mode:
