@@ -92,22 +92,37 @@ Scanned (image-only) PDFs cannot be read; use a DOCX or a text-based PDF.
 ### Optional: real AI (Gemini)
 
 Without a key the app uses the built-in **Sample planner** (rule-based, offline, free).
-To use Gemini instead, get a free API key at https://aistudio.google.com/ and start the app with:
+To use Gemini in the planner, reviewer, and TaskMate agent, get an API key at https://aistudio.google.com/ and
+install dependencies after updating:
 
 ```
-set GEMINI_API_KEY=your-key-here
-python app.py
+pip install -r requirements.txt
 ```
 
-(macOS/Linux: `export GEMINI_API_KEY=your-key-here`). Optional: `set GEMINI_MODEL=<model name>`
-(default `gemini-3.6-flash`). Only the brief, the deliverables and anonymous skill ratings are sent;
-no names or emails. Use synthetic data only on the free tier.
+Open the root `.env` file and replace `PASTE_YOUR_GEMINI_API_KEY_HERE` with your Gemini API key.
+The file is loaded automatically when the app starts and is ignored by Git. Then start the app:
+
+```
+py app.py --share
+```
+
+`GEMINI_MODEL` is set in `.env` to `gemini-3.5-flash-lite`; change it there to override the model.
+TaskMate's agent defaults to `gemini-3.5-flash-lite` and
+immediately tries `gemini-3.8-flash` after a temporary 503 or 429; requests use a 15-second timeout with
+SDK retries disabled. Other Gemini features use `GEMINI_MODEL` too (defaulting to `gemini-3.8-flash` if unset).
+The agent can read project state
+and create draft tasks, identify tasks by ID or title, update due dates or start tasks, split open tasks,
+update the project brief, deliverables, and deadline, reschedule calendar items (which are task due dates),
+and propose reassignment trades. Changing deliverables on a locked project opens a new planning part.
+A teammate must accept a trade; draft tasks still need team confirmation.
+The agent receives pseudonymized member names and project task details, not emails or CV contents. Use
+synthetic data only on the free tier.
 
 ## 5-minute class demo
 
 1. Sign in as **Noa** → project **Data Structures — Final Project** (Plan is a draft). Show **My CV**: Noa's profile came from her CV.
 2. **Generate AI plan** → edit one weight → watch the balance meter update; notice confirmations reset.
-3. Switch to Omar, Lior, Yael → **Confirm weights** each: after the last one the tasks go to the board automatically.
+3. In demo mode, the four sample teammates are auto-confirmed; real participants confirm manually before tasks reach the board.
 4. Project **GlowSync** → as **Omar**: Start "Design the Schedule screen" → Submit an empty file (refused) → submit a real file and read the AI review pop-up. Try **Split** on a task.
 5. Switch to **Lior**: accept Noa's trade (meter shows Lior now outside ±10% — the warning is the evidence) → Confirm Omar's task.
 6. Click **+24h** / **+48h** on the demo clock: pending trades expire, unreviewed submissions auto-confirm.
