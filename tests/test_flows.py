@@ -14,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 _tmp = tempfile.mkdtemp()
 os.environ["TASKMATE_DB"] = os.path.join(_tmp, "test.db")
+os.environ["TASKMATE_TESTING"] = "1"
 os.environ.pop("GEMINI_API_KEY", None)
 
 import db  # noqa: E402
@@ -375,6 +376,16 @@ class T5_RecordsAndReport(Flow):
         deadline = con.execute("SELECT deadline FROM projects WHERE id=1").fetchone()["deadline"]
         con.close()
         self.assertIn("Project deadline", self.c.get(f"/p/1/calendar?m={deadline[:7]}").data.decode())
+
+    def test_calendar_highlights_my_tasks_and_keeps_status(self):
+        self.as_user(NOA)
+        con = self.con()
+        own_task = next(t for t in S.tasks(con, GLOW) if t["owner_id"] == NOA)
+        con.close()
+
+        html = self.c.get(f"/p/{GLOW}/calendar?m={own_task['due'][:7]}").get_data(as_text=True)
+        self.assertIn(f'class="ev chip {own_task["stage"]} mine"', html)
+        self.assertIn('<span class="mine-label">Mine</span>', html)
 
     def test_non_member_blocked(self):
         self.c.get("/logout")

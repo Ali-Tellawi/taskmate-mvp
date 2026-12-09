@@ -21,10 +21,13 @@
     {% if key == p.deadline %}<span class="ev deadline">{{ icon('flag', 11) }} Project deadline</span>{% endif %}
     {% for t in by_day.get(key, []) %}
     <a class="ev chip {{ t.stage }} {{ 'mine' if t.owner_id == me.id }}" href="{{ url_for('board', pid=p.id, task=t.id) }}#task-{{ t.id }}"
-       title="{{ t.title }} · {{ by_id[t.owner_id].name if t.owner_id in by_id else 'Unassigned' }} · weight {{ t.weight }}">{{ t.title }}</a>
+       title="{{ t.title }} · {{ by_id[t.owner_id].name if t.owner_id in by_id else 'Unassigned' }} · weight {{ t.weight }}">
+      {% if t.owner_id == me.id %}<span class="mine-label">Mine</span>{% endif %}
+      <span class="ev-title">{{ t.title }}</span>
+    </a>
     {% endfor %}
   </div>
   {% endfor %}{% endfor %}
 </div>
-<p class="faint" style="margin-top:10px">Tasks with a bar on the left are yours.</p>
+<p class="faint" style="margin-top:10px">Tasks marked “Mine” are assigned to you.</p>
 {% endblock %}
