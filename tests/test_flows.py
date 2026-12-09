@@ -131,6 +131,13 @@ class T1_Setup(Flow):
 
 
 class T2_Plan(Flow):
+    def setUp(self):
+        self._demo_enabled = webapp.app.config["DEMO"]
+        webapp.app.config["DEMO"] = False
+
+    def tearDown(self):
+        webapp.app.config["DEMO"] = self._demo_enabled
+
     def test_generate_confirm_lock(self):  # AC-2 a/d, AC-3 a/b/d
         self.as_user(OMAR)
         code, j = self.act(DS, "generate")
@@ -396,6 +403,13 @@ class T5_RecordsAndReport(Flow):
 
 
 class T6_LivingPlanAndAI(Flow):
+    def setUp(self):
+        self._demo_enabled = webapp.app.config["DEMO"]
+        webapp.app.config["DEMO"] = False
+
+    def tearDown(self):
+        webapp.app.config["DEMO"] = self._demo_enabled
+
     def _agree_all(self):
         con = self.con()
         draft = S.project(con, GLOW)["status"] == "draft"
@@ -440,6 +454,7 @@ class T6_LivingPlanAndAI(Flow):
         con = self.con()
         self.assertEqual(S.project(con, GLOW)["status"], "locked")
         con.close()
+
 
     def test_adding_a_task_after_agreement_opens_a_part(self):
         self._agree_all()
@@ -512,6 +527,751 @@ class T6_LivingPlanAndAI(Flow):
         self.assertEqual((r["decision"], r["enough_info"]), ("done", True))
         r = reviewer.review(task, "photo.png", b"\x89PNG....")
         self.assertEqual((r["decision"], r["enough_info"]), ("done", False))
+
+
+class T7_GeminiAgent(Flow):
+    def test_agent_tool_loop_creates_assigned_draft_task(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from google.genai import errors, types
+
+        import taskmate_agent
+
+        con = self.con()
+        _, active_aliases, _, _ = taskmate_agent.project_state(con, DS, NOA)
+        assignee = next(alias for alias, uid in active_aliases.items() if uid == OMAR)
+        args = {"title": "Interview students", "user_id": OMAR}
+        call_part = types.Part.from_function_call(name="create_task", args=args)
+        function_call = call_part.function_call
+
+        class FakeModels:
+            def __init__(self):
+                self.turn = 0
+                self.models = []
+                self.configs = []
+
+            def generate_content(self, **kwargs):
+                self.turn += 1
+                self.models.append(kwargs["model"])
+                self.configs.append(kwargs["config"])
+                if self.turn == 1:
+                    raise errors.ServerError(
+                        503, {"status": "UNAVAILABLE", "message": "try again"})
+                return SimpleNamespace(
+                    function_calls=[function_call],
+                    candidates=[SimpleNamespace(content=types.Content(role="model", parts=[call_part]))],
+                    text=None,
+                )
+
+        class FakeClient:
+            def __init__(self):
+                self.models = FakeModels()
+
+            def close(self):
+                pass
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}):
+            os.environ.pop("GEMINI_MODEL", None)
+            with patch("taskmate_agent.genai.Client", return_value=FakeClient()) as make_client:
+                client = make_client.return_value
+                answer, state, changed = taskmate_agent.run_agent(
+                    con, DS, NOA, "Create an interview task for Omar")
+        self.assertEqual(client.models.models, [
+            "gemini-3.5-flash-lite", "gemini-3.8-flash",
+        ])
+        http_options = make_client.call_args.kwargs["http_options"]
+        self.assertEqual(http_options.timeout, 15000)
+        self.assertEqual(http_options.retry_options.attempts, 1)
+        self.assertIsNone(client.models.configs[-1].thinking_config)
+        self.assertIn("Draft task #", answer)
+        self.assertIn("must confirm the new plan", answer)
+        self.assertIn("Omar", answer)
+        self.assertTrue(changed)
+        self.assertTrue(any(t["title"] == "Interview students" and t["assignee"] == assignee
+                            and t["status"] == "planning" for t in state["tasks"]))
+        task = con.execute("SELECT * FROM tasks WHERE project_id=? AND title=?",
+                           (DS, "Interview students")).fetchone()
+        self.assertEqual(task["owner_id"], OMAR)
+        self.assertEqual(task["agreed"], 0)
+        self.assertEqual(task["weight"], 1)
+        self.assertIn(task["skill"], S.SKILLS)
+        self.assertEqual(task["due"], S.project(con, DS)["deadline"])
+        con.close()
+
+    def test_agent_injects_compact_snapshot_for_read_only_reply(self):
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import taskmate_agent
+
+        con = self.con()
+        state, active_aliases, _, _ = taskmate_agent.project_state(con, DS, NOA)
+        if not state["tasks"]:
+            _, owner_id = next(iter(active_aliases.items()))
+            S.add_task(con, DS, NOA, "Prepare demo research", "Research", 2,
+                       state["project"]["deadline"], owner_id=owner_id)
+
+        class FakeModels:
+            def __init__(self):
+                self.calls = []
+
+            def generate_content(self, **kwargs):
+                self.calls.append(kwargs)
+                return SimpleNamespace(function_calls=[], text="You have tasks due soon.")
+
+        class FakeClient:
+            def __init__(self):
+                self.models = FakeModels()
+
+            def close(self):
+                pass
+
+        client = FakeClient()
+        with patch("taskmate_agent.assistant.history",
+                   wraps=taskmate_agent.assistant.history) as history:
+            with patch.dict(os.environ):
+                os.environ.pop("GEMINI_MODEL", None)
+                answer, _, changed = taskmate_agent.run_agent(
+                    con, DS, NOA, "What do I have to do today?", client=client)
+
+        history.assert_called_once_with(con, DS, NOA, limit=8)
+        self.assertEqual(len(client.models.calls), 1)
+        config = client.models.calls[0]["config"]
+        snapshot_text = config.system_instruction.split(
+            "PROJECT SNAPSHOT (current read-only JSON):\n", 1)[1]
+        snapshot = json.loads(snapshot_text)
+        self.assertTrue(snapshot["tasks"])
+        self.assertTrue(all({"title", "assignee", "status", "due"} <= set(task)
+                            for task in snapshot["tasks"]))
+        self.assertIsNone(config.thinking_config)
+        self.assertEqual(answer, "You have tasks due soon.")
+        self.assertFalse(changed)
+        con.close()
+
+    def test_agent_returns_update_confirmation_without_followup_call(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from google.genai import types
+
+        import taskmate_agent
+
+        con = self.con()
+        state, active_aliases, _, _ = taskmate_agent.project_state(con, DS, NOA)
+        original_assignee, owner_id = next(iter(active_aliases.items()))
+        task_title = "Clickable mobile-first interface prototype"
+        task_id = S.add_task(con, DS, NOA, task_title, "Research", 2,
+                             state["project"]["deadline"], owner_id=owner_id)
+        new_assignee = next(alias for alias in active_aliases if alias != original_assignee)
+        new_member_id = active_aliases[new_assignee]
+        member_name = next(member["name"].split()[0].upper() for member in S.members(con, DS)
+                           if member["id"] == new_member_id)
+        call_part = types.Part.from_function_call(
+            name="update_or_reassign_task",
+            args={
+                "task_title": "Fix and finish {} this one".format(task_title),
+                "assignee": member_name,
+            },
+        )
+
+        class FakeModels:
+            def __init__(self):
+                self.calls = 0
+
+            def generate_content(self, **kwargs):
+                self.calls += 1
+                return SimpleNamespace(
+                    function_calls=[call_part.function_call],
+                    candidates=[SimpleNamespace(content=types.Content(role="model", parts=[call_part]))],
+                    text=None,
+                )
+
+        class FakeClient:
+            def __init__(self):
+                self.models = FakeModels()
+
+            def close(self):
+                pass
+
+        client = FakeClient()
+        with patch.dict(os.environ):
+            os.environ.pop("GEMINI_MODEL", None)
+            answer, _, changed = taskmate_agent.run_agent(
+                con, DS, NOA, "Reassign this task", client=client)
+
+        self.assertEqual(client.models.calls, 1)
+        self.assertIn(task_title, answer)
+        self.assertIn("Draft task", answer)
+        self.assertTrue(changed)
+        numeric_update = taskmate_agent.execute_tool(
+            con, DS, NOA, active_aliases, "update_or_reassign_task",
+            {"task_id": task_id, "assignee": original_assignee.swapcase()})
+        self.assertTrue(numeric_update["ok"])
+        self.assertTrue(numeric_update["changed"])
+        verify_con = self.con()
+        stored_owner = verify_con.execute("SELECT owner_id FROM tasks WHERE id=?", (task_id,)).fetchone()[0]
+        self.assertEqual(stored_owner, active_aliases[original_assignee])
+        verify_con.close()
+        con.close()
+
+    def test_agent_falls_back_on_post_tool_generation(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from google.genai import errors, types
+
+        import taskmate_agent
+
+        con = self.con()
+        call_part = types.Part.from_function_call(name="get_project_state", args={})
+
+        class FakeModels:
+            def __init__(self):
+                self.models = []
+                self.content_roles = []
+
+            def generate_content(self, **kwargs):
+                self.models.append(kwargs["model"])
+                self.content_roles.append([content.role for content in kwargs["contents"]])
+                if len(self.models) == 1:
+                    return SimpleNamespace(
+                        function_calls=[call_part.function_call],
+                        candidates=[SimpleNamespace(content=types.Content(role="model", parts=[call_part]))],
+                        text=None,
+                    )
+                if len(self.models) == 2:
+                    raise errors.ClientError(
+                        429, {"status": "RESOURCE_EXHAUSTED", "message": "rate limited"})
+                return SimpleNamespace(function_calls=[], text="Here is the current project state.")
+
+        class FakeClient:
+            def __init__(self):
+                self.models = FakeModels()
+
+            def close(self):
+                pass
+
+        client = FakeClient()
+        with patch.dict(os.environ):
+            os.environ.pop("GEMINI_MODEL", None)
+            answer, _, _ = taskmate_agent.run_agent(
+                con, DS, NOA, "Show the project state", client=client)
+        self.assertEqual(client.models.models, [
+            "gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash",
+        ])
+        self.assertEqual(client.models.content_roles, [
+            ["user"], ["user", "model", "user"], ["user", "model", "user"],
+        ])
+        self.assertEqual(answer, "Here is the current project state.")
+        con.close()
+
+    def test_agent_split_tool_uses_defaults_and_commits_without_followup(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from google.genai import types
+
+        import taskmate_agent
+
+        con = self.con()
+        owner_id = S.active_members(con, GLOW)[0]["id"]
+        deadline = S.project(con, GLOW)["deadline"]
+        task_title = "Clickable mobile-first interface prototype for splitting"
+        task_id = S.add_task(con, GLOW, owner_id, task_title, S.SKILLS[0], 2,
+                             deadline, owner_id=owner_id)
+        for member in S.active_members(con, GLOW):
+            S.confirm_weights(con, GLOW, member["id"])
+        call_part = types.Part.from_function_call(
+            name="split_task",
+            args={
+                "task_title": "Break this one: {}".format(task_title),
+                "new_title": "Prototype interaction screens",
+            },
+        )
+
+        class FakeModels:
+            def __init__(self):
+                self.calls = 0
+
+            def generate_content(self, **kwargs):
+                self.calls += 1
+                return SimpleNamespace(
+                    function_calls=[call_part.function_call],
+                    candidates=[SimpleNamespace(content=types.Content(role="model", parts=[call_part]))],
+                    text=None,
+                )
+
+        class FakeClient:
+            def __init__(self):
+                self.models = FakeModels()
+
+            def close(self):
+                pass
+
+        client = FakeClient()
+        with patch.dict(os.environ):
+            os.environ.pop("GEMINI_MODEL", None)
+            answer, _, changed = taskmate_agent.run_agent(
+                con, GLOW, owner_id, "Break this task into a part", client=client)
+
+        self.assertEqual(client.models.calls, 1)
+        self.assertIn("Split '{}' into 'Prototype interaction screens' (weight 1)".format(task_title),
+                      answer)
+        self.assertTrue(changed)
+        verify_con = self.con()
+        original = verify_con.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        split = verify_con.execute(
+            "SELECT * FROM tasks WHERE project_id=? AND title=?",
+            (GLOW, "Prototype interaction screens")).fetchone()
+        self.assertEqual(original["weight"], 1)
+        self.assertEqual(split["weight"], 1)
+        self.assertEqual(split["project_id"], GLOW)
+        self.assertEqual(split["owner_id"], owner_id)
+        self.assertEqual(split["stage"], "todo")
+        verify_con.close()
+        con.close()
+
+    def test_agent_updates_project_plan_without_followup_call(self):
+        from datetime import datetime, timedelta
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from google.genai import types
+
+        import taskmate_agent
+
+        con = self.con()
+        project = S.project(con, DS)
+        deadline = (datetime.strptime(project["deadline"], "%Y-%m-%d") +
+                    timedelta(days=1)).date().isoformat()
+        call_part = types.Part.from_function_call(
+            name="update_project_plan",
+            args={
+                "brief": "Updated project brief",
+                "deliverables": "Updated project deliverables",
+                "deadline": deadline,
+            },
+        )
+
+        class FakeModels:
+            def __init__(self):
+                self.calls = 0
+
+            def generate_content(self, **kwargs):
+                self.calls += 1
+                return SimpleNamespace(
+                    function_calls=[call_part.function_call],
+                    candidates=[SimpleNamespace(content=types.Content(role="model", parts=[call_part]))],
+                    text=None,
+                )
+
+        class FakeClient:
+            def __init__(self):
+                self.models = FakeModels()
+
+            def close(self):
+                pass
+
+        client = FakeClient()
+        with patch.dict(os.environ):
+            os.environ.pop("GEMINI_MODEL", None)
+            answer, state, changed = taskmate_agent.run_agent(
+                con, DS, NOA, "Update the project brief, plan, and deadline", client=client)
+
+        self.assertEqual(client.models.calls, 1)
+        self.assertTrue(changed)
+        self.assertIn("project brief", answer)
+        self.assertIn("deliverables", answer)
+        self.assertEqual(state["project"]["brief"], "Updated project brief")
+        self.assertEqual(state["project"]["deliverables"], "Updated project deliverables")
+        self.assertEqual(state["project"]["deadline"], deadline)
+        con.close()
+
+    def test_locked_project_plan_update_opens_a_new_part(self):
+        from datetime import timedelta
+
+        con = self.con()
+        deadline = (db.now(con).date() + timedelta(days=30)).isoformat()
+        pid = S.create_project(
+            con, NOA, "Agent plan lifecycle test", "Initial brief",
+            "Initial deliverable", deadline)
+        con.execute("UPDATE projects SET status='locked' WHERE id=?", (pid,))
+        con.commit()
+
+        result = S.update_project_plan(
+            con, pid, NOA, deliverables="New part deliverables")
+        project = S.project(con, pid)
+
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["part"], 2)
+        self.assertEqual(project["status"], "draft")
+        self.assertEqual(project["part"], 2)
+        self.assertEqual(project["part_deliverables"], "New part deliverables")
+        con.close()
+
+    def test_agent_reschedules_calendar_task_without_followup_call(self):
+        from datetime import datetime, timedelta
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from google.genai import types
+
+        import taskmate_agent
+
+        con = self.con()
+        state, active_aliases, _, _ = taskmate_agent.project_state(con, DS, NOA)
+        owner_id = next(iter(active_aliases.values()))
+        deadline = state["project"]["deadline"]
+        task_title = "Task scheduled through the calendar"
+        task_id = S.add_task(con, DS, NOA, task_title, S.SKILLS[0], 1,
+                             deadline, owner_id=owner_id)
+        new_due = (datetime.strptime(deadline, "%Y-%m-%d") -
+                   timedelta(days=1)).date().isoformat()
+        call_part = types.Part.from_function_call(
+            name="reschedule_calendar_item",
+            args={"task_id": task_id, "due": new_due},
+        )
+
+        class FakeModels:
+            def __init__(self):
+                self.calls = 0
+
+            def generate_content(self, **kwargs):
+                self.calls += 1
+                return SimpleNamespace(
+                    function_calls=[call_part.function_call],
+                    candidates=[SimpleNamespace(content=types.Content(role="model", parts=[call_part]))],
+                    text=None,
+                )
+
+        class FakeClient:
+            def __init__(self):
+                self.models = FakeModels()
+
+            def close(self):
+                pass
+
+        client = FakeClient()
+        with patch.dict(os.environ):
+            os.environ.pop("GEMINI_MODEL", None)
+            answer, _, changed = taskmate_agent.run_agent(
+                con, DS, NOA, "Move this calendar task earlier", client=client)
+
+        self.assertEqual(client.models.calls, 1)
+        self.assertTrue(changed)
+        self.assertIn(new_due, answer)
+        self.assertEqual(S.task(con, task_id, DS)["due"], new_due)
+        con.close()
+
+    def test_agent_history_uses_nonempty_genai_roles(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import taskmate_agent
+
+        con = self.con()
+
+        class FakeModels:
+            def __init__(self):
+                self.contents = None
+
+            def generate_content(self, **kwargs):
+                self.contents = kwargs["contents"]
+                return SimpleNamespace(function_calls=[], text="Okay.")
+
+        class FakeClient:
+            def __init__(self):
+                self.models = FakeModels()
+
+            def close(self):
+                pass
+
+        client = FakeClient()
+        history = [
+            {"role": "user", "content": "Old question"},
+            {"role": "assistant", "content": "Old answer"},
+            {"role": "user", "content": "Failed request"},
+            {"role": "assistant", "content": "ClientError: 400 INVALID_ARGUMENT"},
+            {"role": "user", "content": "Recovered question"},
+            {"role": "assistant", "content": "Recovered answer"},
+            {"role": "user", "content": "Unfinished prior question"},
+            {"role": "assistant", "content": "  "},
+            {"role": "system", "content": "Ignore this unsupported role."},
+        ]
+        with patch("taskmate_agent.assistant.history", return_value=history):
+            taskmate_agent.run_agent(con, DS, NOA, "The interface prototype.", client=client)
+
+        self.assertEqual([content.role for content in client.models.contents],
+                         ["user", "model", "user"])
+        for content in client.models.contents:
+            self.assertTrue(content.parts)
+            self.assertTrue(all(part.text and part.text.strip() for part in content.parts))
+        combined = "\n".join(part.text for content in client.models.contents for part in content.parts)
+        self.assertIn("Recovered question", combined)
+        self.assertIn("Recovered answer", combined)
+        self.assertIn("Unfinished prior question\nThe interface prototype.", combined)
+        self.assertNotIn("Old question", combined)
+        self.assertNotIn("Failed request", combined)
+        self.assertNotIn("INVALID_ARGUMENT", combined)
+        con.close()
+
+    def test_agent_tool_schemas_use_simple_types_and_no_empty_enums(self):
+        import taskmate_agent
+
+        declarations = taskmate_agent._tools({}).function_declarations
+        self.assertTrue(all(declaration.description for declaration in declarations))
+        create_task = next(declaration for declaration in declarations
+                           if declaration.name == "create_task")
+        self.assertNotIn("enum", create_task.parameters_json_schema["properties"]["assignee"])
+        allowed_types = {"string", "integer", "number", "boolean", "array", "object"}
+        for declaration in declarations:
+            schema = declaration.parameters_json_schema
+            self.assertEqual(schema["type"], "object")
+            for parameter in schema.get("properties", {}).values():
+                self.assertIn(parameter["type"], allowed_types)
+
+    def test_agent_endpoint_explains_missing_api_key(self):
+        from unittest.mock import patch
+
+        self.as_user(NOA)
+        with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            response = self.c.post(f"/api/p/{DS}/agent", data={"q": "Summarize my project"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("GEMINI_API_KEY", response.get_json()["error"])
+
+    def test_agent_failure_logs_the_chained_sdk_error(self):
+        from unittest.mock import patch
+
+        import taskmate_agent
+
+        self.as_user(NOA)
+        error = taskmate_agent.AgentError("Gemini request failed")
+        error.__cause__ = RuntimeError("Google GenAI test failure")
+        with patch("taskmate_agent.ask", side_effect=error):
+            with self.assertLogs(webapp.app.logger, level="ERROR") as captured:
+                response = self.c.post(f"/api/p/{DS}/agent", data={"q": "Summarize my project"})
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("Google GenAI test failure", "\n".join(captured.output))
+        self.assertEqual(response.get_json()["error"], "RuntimeError: Google GenAI test failure")
+
+    def test_agent_endpoint_logs_gemini_api_error_category(self):
+        from unittest.mock import patch
+
+        import taskmate_agent
+
+        self.as_user(NOA)
+        from google.genai import errors
+
+        cause = errors.ClientError(
+            400, {"status": "INVALID_ARGUMENT", "message": "invalid history contents"})
+        error = taskmate_agent.GeminiAPIError(
+            "Gemini API error (ClientError; code 400): invalid history contents")
+        error.__cause__ = cause
+        with patch("taskmate_agent.ask", side_effect=error):
+            with self.assertLogs(webapp.app.logger, level="ERROR") as captured:
+                response = self.c.post(f"/api/p/{DS}/agent", data={"q": "Continue our chat"})
+        self.assertEqual(response.status_code, 502)
+        logged = "\n".join(captured.output)
+        self.assertIn("Gemini API failure", logged)
+        self.assertIn("ClientError", logged)
+        self.assertIn("invalid history contents", logged)
+        self.assertTrue(response.get_json()["error"].startswith("ClientError:"))
+        self.assertIn("invalid history contents", response.get_json()["error"])
+
+    def test_agent_logs_gemini_api_exception_details(self):
+        from google.genai import errors
+
+        import taskmate_agent
+
+        con = self.con()
+        sdk_error = errors.ClientError(
+            400, {"status": "INVALID_ARGUMENT", "message": "invalid history contents"})
+
+        class FakeModels:
+            def generate_content(self, **kwargs):
+                raise sdk_error
+
+        class FakeClient:
+            models = FakeModels()
+
+            def close(self):
+                pass
+
+        with self.assertLogs("taskmate_agent", level="ERROR") as captured:
+            with self.assertRaises(taskmate_agent.GeminiAPIError) as raised:
+                taskmate_agent.run_agent(
+                    con, DS, NOA, "Continue our trade discussion.", client=FakeClient())
+        self.assertIn("ClientError", str(raised.exception))
+        self.assertIn("invalid history contents", str(raised.exception))
+        self.assertIn("ClientError", "\n".join(captured.output))
+        self.assertIn("invalid history contents", "\n".join(captured.output))
+        con.close()
+
+    def test_agent_endpoint_logs_unexpected_tool_or_database_error(self):
+        import sqlite3
+        from unittest.mock import patch
+
+        import taskmate_agent
+
+        self.as_user(NOA)
+        with patch("taskmate_agent.ask",
+                   side_effect=sqlite3.OperationalError("database is locked")):
+            with self.assertLogs(webapp.app.logger, level="ERROR") as captured:
+                response = self.c.post(f"/api/p/{DS}/agent", data={"q": "Summarize my project"})
+        self.assertEqual(response.status_code, 500)
+        logged = "\n".join(captured.output)
+        self.assertIn("OperationalError", logged)
+        self.assertIn("database is locked", logged)
+
+    def test_agent_retries_temporary_model_errors_with_fallback(self):
+        from google.genai import errors
+
+        import taskmate_agent
+
+        class FakeModels:
+            def __init__(self, error):
+                self.error = error
+                self.models = []
+
+            def generate_content(self, model, contents, config):
+                self.models.append(model)
+                if self.error:
+                    error, self.error = self.error, None
+                    raise error
+                return "response"
+
+        cases = (
+            errors.ServerError(503, {"status": "UNAVAILABLE", "message": "try again"}),
+            errors.ClientError(429, {"status": "RESOURCE_EXHAUSTED", "message": "rate limited"}),
+        )
+        for error in cases:
+            with self.subTest(error=type(error).__name__):
+                client = type("FakeClient", (), {"models": FakeModels(error)})()
+                response, model = taskmate_agent._generate_with_fallback(
+                    client, ["gemini-3.5-flash-lite", "gemini-3.8-flash"], [], {})
+                self.assertEqual(response, "response")
+                self.assertEqual(model, "gemini-3.8-flash")
+                self.assertEqual(client.models.models, ["gemini-3.5-flash-lite", "gemini-3.8-flash"])
+
+    def test_agent_does_not_fallback_for_non_temporary_errors(self):
+        from google.genai import errors
+
+        import taskmate_agent
+
+        class FakeModels:
+            def __init__(self):
+                self.models = []
+
+            def generate_content(self, model, contents, config):
+                self.models.append(model)
+                raise errors.ClientError(400, {"message": "bad request"})
+
+        client = type("FakeClient", (), {"models": FakeModels()})()
+        with self.assertRaises(errors.ClientError):
+            taskmate_agent._generate_with_fallback(
+                client, ["gemini-3.5-flash-lite", "gemini-3.8-flash"], [], {})
+        self.assertEqual(client.models.models, ["gemini-3.5-flash-lite"])
+
+
+class T8_DemoConfirmations(Flow):
+    def test_only_demo_bots_auto_confirm_and_real_members_confirm_each_draft(self):
+        from datetime import timedelta
+
+        old_demo = webapp.app.config["DEMO"]
+        webapp.app.config["DEMO"] = True
+        try:
+            con = self.con()
+            deadline = (db.now(con).date() + timedelta(days=30)).isoformat()
+            sima_id = con.execute(
+                "INSERT INTO users(name, email, pw_hash, color, created_at) VALUES (?,?,?,?,?)",
+                ("Sima Dokhan", "sima@example.test", "unused", "#4A90C2", db.iso(db.now(con))),
+            ).lastrowid
+            pid = S.create_project(
+                con, sima_id, "Demo auto-confirm test", "Brief", "Deliverable", deadline)
+            for uid in (NOA, OMAR, LIOR, YAEL):
+                source = con.execute(
+                    "SELECT skills, skill_evidence FROM members WHERE project_id=? AND user_id=?",
+                    (DS, uid)).fetchone()
+                con.execute("INSERT INTO members(project_id, user_id, role, skills, skill_evidence, joined_at) "
+                            "VALUES (?,?, 'member', ?,?,?)",
+                            (pid, uid, source["skills"], source["skill_evidence"], db.iso(db.now(con))))
+            source = con.execute(
+                "SELECT skills, skill_evidence FROM members WHERE project_id=? AND user_id=?",
+                (DS, NOA)).fetchone()
+            con.execute("UPDATE members SET skills=?, skill_evidence=? "
+                        "WHERE project_id=? AND user_id=?",
+                        (source["skills"], source["skill_evidence"], pid, sima_id))
+            ali_id = con.execute(
+                "INSERT INTO users(name, email, pw_hash, color, created_at) VALUES (?,?,?,?,?)",
+                ("Ali", "ali@example.test", "unused", "#4A90C2", db.iso(db.now(con))),
+            ).lastrowid
+            con.execute("INSERT INTO members(project_id, user_id, role, skills, skill_evidence, joined_at) "
+                        "VALUES (?,?, 'member', ?,?,?)",
+                        (pid, ali_id, source["skills"], source["skill_evidence"], db.iso(db.now(con))))
+            con.commit()
+            S.add_task(con, pid, NOA, "Demo task", S.SKILLS[0], 1,
+                       deadline, owner_id=NOA)
+            con.close()
+
+            bot_ids = {NOA, OMAR, LIOR, YAEL}
+            real_ids = {sima_id, ali_id}
+            self.as_user(sima_id)
+            page = self.c.get("/p/{}/plan".format(pid))
+            self.assertEqual(page.status_code, 200)
+            page_html = page.get_data(as_text=True)
+            self.assertEqual(page_html.count('class="chip done"'), 4)
+            self.assertEqual(page_html.count('class="chip gray"'), 2)
+            con = self.con()
+            self.assertEqual(S.confirmed_ids(con, pid), bot_ids)
+            con.close()
+
+            response = self.c.post("/api/p/{}/act".format(pid), data={"action": "confirm_weights"})
+            self.assertTrue(response.get_json()["ok"])
+            con = self.con()
+            self.assertEqual(S.project(con, pid)["status"], "draft")
+            self.assertEqual(S.confirmed_ids(con, pid), bot_ids | {sima_id})
+            con.close()
+
+            self.as_user(ali_id)
+            response = self.c.post("/api/p/{}/act".format(pid), data={"action": "confirm_weights"})
+            self.assertTrue(response.get_json()["ok"])
+            con = self.con()
+            self.assertEqual(S.project(con, pid)["status"], "locked")
+            self.assertEqual(S.confirmed_ids(con, pid), bot_ids | real_ids)
+
+            self.as_user(sima_id)
+            response = self.act(pid, "add_task", title="Follow-up demo task",
+                                skill=S.SKILLS[0], weight="1", due=deadline)
+            self.assertTrue(response[1]["ok"])
+            self.assertEqual(S.project(con, pid)["status"], "draft")
+            self.assertEqual(S.confirmed_ids(con, pid), bot_ids)
+            follow_up = next(task for task in S.tasks(con, pid) if task["title"] == "Follow-up demo task")
+            response = self.act(pid, "edit_draft", task=follow_up["id"], title="Revised follow-up demo task",
+                                skill=follow_up["skill"], weight=str(follow_up["weight"]), due=deadline)
+            self.assertTrue(response[1]["ok"])
+            self.assertEqual(S.confirmed_ids(con, pid), bot_ids)
+            self.assertEqual(S.project(con, pid)["status"], "draft")
+            con.close()
+
+            self.as_user(sima_id)
+            self.assertTrue(self.act(pid, "confirm_weights")[1]["ok"])
+            con = self.con()
+            self.assertEqual(S.project(con, pid)["status"], "draft")
+            self.assertEqual(S.confirmed_ids(con, pid), bot_ids | {sima_id})
+            con.close()
+            self.as_user(ali_id)
+            self.assertTrue(self.act(pid, "confirm_weights")[1]["ok"])
+            con = self.con()
+            self.assertEqual(S.project(con, pid)["status"], "locked")
+            self.assertEqual(S.confirmed_ids(con, pid), bot_ids | real_ids)
+            self.assertEqual(con.execute(
+                "SELECT COUNT(*) FROM audit WHERE project_id=? AND action='demo_auto_confirmed'",
+                (pid,)).fetchone()[0], 12)
+            con.close()
+        finally:
+            webapp.app.config["DEMO"] = old_demo
 
 
 if __name__ == "__main__":

@@ -104,7 +104,7 @@
       </div>
       <div class="card">
         <h2>Agree on the weights</h2>
-        <p class="muted" style="margin:-6px 0 14px;font-size:13px">When everyone has confirmed, the tasks go to the board automatically. Any edit resets confirmations.</p>
+        <p class="muted" style="margin:-6px 0 14px;font-size:13px">{% if demo %}The four demo teammates are auto-confirmed; all other participants must confirm manually. Any edit refreshes the demo confirmations.{% else %}When everyone has confirmed, the tasks go to the board automatically. Any edit resets confirmations.{% endif %}</p>
         <div class="confirm-list">
           {% for m in active %}
           <div class="row"><span class="row">{{ avatar(m, 'sm') }} {{ m.name }}</span>

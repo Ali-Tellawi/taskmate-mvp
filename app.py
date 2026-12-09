@@ -16,6 +16,13 @@ from flask import (Flask, abort, flash, jsonify, redirect, render_template, requ
                    send_from_directory, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from dotenv import load_dotenv
+
+if os.environ.get("TASKMATE_TESTING") != "1":
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+if os.environ.get("GEMINI_API_KEY", "").strip() == "PASTE_YOUR_GEMINI_API_KEY_HERE":
+    os.environ.pop("GEMINI_API_KEY")
+
 import ai_planner
 import db
 import services as S
@@ -365,12 +372,16 @@ def invite(pid):
 def plan(pid):
     session["pid"] = pid
     con = db.get_db()
+    if app.config["DEMO"]:
+        S.auto_confirm_demo_bots(con, pid)
     ctx = project_ctx(pid)
     invites = con.execute("SELECT * FROM invites WHERE project_id=? AND accepted=0", (pid,)).fetchall()
     all_tasks = S.tasks(con, pid)
+    active = S.active_members(con, pid)
+    confirmed = S.confirmed_ids(con, pid)
     return render_template("plan.html", page="plan", tasks=[t for t in all_tasks if not t["agreed"]],
-                           agreed=[t for t in all_tasks if t["agreed"]], confirmed=S.confirmed_ids(con, pid),
-                           active=S.active_members(con, pid), invites=invites, **ctx)
+                           agreed=[t for t in all_tasks if t["agreed"]], confirmed=confirmed,
+                           active=active, invites=invites, **ctx)
 
 
 @app.route("/p/<int:pid>/dashboard")
@@ -530,6 +541,8 @@ def act(pid):
         S.require_member(con, pid, u["id"])
         S.process_timers(con, pid)
         result = ACTIONS[action](con, pid, u["id"], request.form, request.files)
+        if app.config["DEMO"]:
+            S.auto_confirm_demo_bots(con, pid)
     except RuleError as e:
         con.rollback()
         return jsonify(ok=False, error=str(e)), 403
@@ -563,6 +576,45 @@ def chat(pid):
     except RuleError as e:
         return jsonify(ok=False, error=str(e)), 403
     return jsonify(ok=True, answer=answer, provider=used)
+
+
+@app.route("/api/p/<int:pid>/agent", methods=["POST"])
+def agent_chat(pid):
+    import taskmate_agent
+    u = current_user()
+    if not u:
+        return jsonify(ok=False, error="Please sign in again"), 401
+    con = db.get_db()
+    try:
+        S.require_member(con, pid, u["id"])
+        S.process_timers(con, pid)
+        answer, state, changed = taskmate_agent.ask(con, pid, u["id"], request.form.get("q", ""))
+        if app.config["DEMO"] and changed:
+            S.auto_confirm_demo_bots(con, pid)
+    except RuleError as e:
+        return jsonify(ok=False, error=str(e)), 403
+    except taskmate_agent.MissingGeminiKey as e:
+        return jsonify(ok=False, error=f"{type(e).__name__}: {e}"), 503
+    except taskmate_agent.GeminiAPIError as e:
+        app.logger.exception("TaskMate Gemini API failure for project %s and user %s (%s): %s",
+                             pid, u["id"], type(e).__name__, e)
+        cause = e.__cause__ or e
+        return jsonify(ok=False, error=f"{type(cause).__name__}: {cause}"), 502
+    except taskmate_agent.AgentDatabaseError as e:
+        app.logger.exception("TaskMate database failure for project %s and user %s (%s): %s",
+                             pid, u["id"], type(e).__name__, e)
+        cause = e.__cause__ or e
+        return jsonify(ok=False, error=f"{type(cause).__name__}: {cause}"), 500
+    except taskmate_agent.AgentError as e:
+        app.logger.exception("TaskMate agent failed for project %s and user %s (%s): %s",
+                             pid, u["id"], type(e).__name__, e)
+        cause = e.__cause__ or e
+        return jsonify(ok=False, error=f"{type(cause).__name__}: {cause}"), 502
+    except Exception as e:
+        app.logger.exception("TaskMate tool/database failure for project %s and user %s (%s): %s",
+                             pid, u["id"], type(e).__name__, e)
+        return jsonify(ok=False, error=f"{type(e).__name__}: {e}"), 500
+    return jsonify(ok=True, answer=answer, provider="Gemini agent", state=state, changed=changed)
 
 
 @app.errorhandler(413)
